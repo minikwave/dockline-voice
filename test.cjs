@@ -38,6 +38,32 @@ test('a question revokes the last check and cannot confirm a count',()=>{
   assert.deepEqual(d.summary(),{accepted:19,changes:1});
 });
 
+test('preview works with missing or malformed settings and leaves voice offline',async()=>{
+  const all={TWILIO_ACCOUNT_SID:id('AC'),TWILIO_AUTH_TOKEN:randomBytes(20).toString('hex'),
+    PUBLIC_ORIGIN:'https://dockline.example',TWILIO_NUMBER:'+12025550145'};
+  for (const settings of [{}, ...Object.keys(all).map(k=>({...all,[k]:undefined})),
+    {...all,PUBLIC_ORIGIN:all.TWILIO_AUTH_TOKEN}, {...all,TWILIO_AUTH_TOKEN:'   '},
+    {...all,TWILIO_NUMBER:'wrong'}, {...all,TWILIO_ACCOUNT_SID:'invalid'}]) {
+    const server=createServer(settings);
+    server.listen(0,'127.0.0.1');
+    await once(server,'listening');
+    const host='127.0.0.1:'+server.address().port;
+    const base='http://'+host;
+    try {
+      const page=await (await fetch(base+'/')).text();
+      assert.match(page,/Phone disconnected/);
+      assert.match(page,/19 received · 5 short/);
+      assert.match(page,/5 cartons short/);
+      assert.equal((page.match(/<details/g)||[]).length,6);
+      for (const value of Object.values(all)) assert.ok(!page.includes(value));
+      assert.equal((await fetch(base+'/healthz')).status,200);
+      assert.equal((await fetch(base+'/readyz')).status,503);
+      assert.equal((await fetch(base+'/voice',{method:'POST'})).status,503);
+      await assert.rejects(once(new WebSocket('ws://'+host+'/relay/'),'open'),/503/);
+    } finally { await new Promise(resolve=>server.close(resolve)); }
+  }
+});
+
 test('inbound voice, signed upgrades, two independent calls and reconnect',{timeout:12000},async t=>{
   // These identifiers and the signing key exist only for this loopback test.
   const TWILIO_AUTH_TOKEN=randomBytes(20).toString('hex');
@@ -56,6 +82,11 @@ test('inbound voice, signed upgrades, two independent calls and reconnect',{time
   const sign=(url,params={})=>twilio.getExpectedTwilioSignature(TWILIO_AUTH_TOKEN,url,params);
   const base='http://'+host;
   assert.equal(await (await fetch(base+'/healthz')).text(),'ok');
+  assert.equal((await fetch(base+'/readyz')).status,200);
+  const homepage=await (await fetch(base+'/')).text();
+  assert.match(homepage,/Phone routing configured/);
+  assert.ok(!homepage.includes(TWILIO_AUTH_TOKEN));
+  assert.ok(!homepage.includes(TWILIO_NUMBER));
   function submit(fields,signed=true) {
     const headers=signed?{'X-Twilio-Signature':sign(PUBLIC_ORIGIN+'/voice',fields)}:{};
     return fetch(base+'/voice',{method:'POST',body:new URLSearchParams(fields),headers});

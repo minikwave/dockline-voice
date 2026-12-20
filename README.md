@@ -22,6 +22,12 @@ npm test
 
 The suite covers quantities from 0 through 99, a virtual 30-second timeout, 720 event orderings after a correction, sample question paraphrases and an integration test with two concurrent calls. The test creates temporary identifiers and a signing key, verifies TwiML generation and signed upgrades on loopback, then checks call isolation and reconnection. These tests exercise synthetic text events. Telephone audio, recognition quality, provider latency and hosted availability need a separate live check.
 
+## Service preview
+
+Run `npm start` after installing dependencies. Open the server root at `http://127.0.0.1:3000/` for a six-turn text example generated at startup by the same local model and tally engine. It is available without a Twilio account. For hosted deployments expose the service behind TLS and use `/healthz` as the platform health check.
+
+GET `/healthz` returns 200 when the HTTP server is running. GET `/readyz` returns 503 while voice configuration is missing or malformed, and 200 when all four voice settings pass local format checks. Readiness cannot verify a Twilio subscription, signature key or working phone call. While unconfigured the server refuses both the voice webhook and every WebSocket upgrade with HTTP 503.
+
 ## Try a call
 
 Dial the dedicated demo number supplied separately by the project owner. Use only fictional counts. Wait for each reply except where an interruption is indicated.
