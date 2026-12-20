@@ -1,0 +1,17 @@
+{
+  "name": "dockline-voice",
+  "version": "1.0.0",
+  "description": "A phone-based carton count assistant with correction-aware confirmation.",
+  "license": "MIT",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.cjs",
+    "test": "node check.cjs && node --test test.cjs",
+    "demo": "node demo.cjs"
+  },
+  "dependencies": {
+    "twilio": "6.4.1",
+    "ws": "8.23.4"
+  }
+}
