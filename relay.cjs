@@ -87,6 +87,14 @@ function createRelay(){
       confirmed=current.count;
       return result('confirmed-locally',reply);
     }
+    // The final transcript ends the partial turn even if it merely repeats
+    // the count. Leave the original revision and its pending check intact.
+    const current=engine.snapshot();
+    if(current.status===ready){
+      const probe=dockline();
+      probe.handle({type:'prompt',voicePrompt:v,last:true});
+      if(probe.snapshot().count===current.count)return result('duplicate-count');
+    }
     const reply=engine.handle({type:'prompt',voicePrompt:v,last:true});
     return result(engine.snapshot().status===ready?'read-back':'clarify',reply);
   }

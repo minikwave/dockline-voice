@@ -20,7 +20,7 @@ npm ci --ignore-scripts
 npm test
 ```
 
-The suite covers quantities from 0 through 99, a virtual 30-second timeout, 720 event orderings after a correction, sample question paraphrases and an integration test with two concurrent calls. The test creates temporary identifiers and a signing key, verifies TwiML generation and signed upgrades on loopback, then checks call isolation and reconnection. These tests exercise synthetic text events. Telephone audio, recognition quality, provider latency and hosted availability need a separate live check.
+The suite covers quantities from 0 through 99, a virtual 30-second timeout, 720 event orderings after a correction, sample question paraphrases and an integration test with two concurrent calls. Dialogue tests check the original deadline across partial transcripts and the spoken response to “repeat” after confirmation. The integration test creates temporary identifiers and a signing key, verifies TwiML generation and signed upgrades on loopback, then checks call isolation and reconnection. These tests exercise synthetic text events. Telephone audio, recognition quality, provider latency and hosted availability need a separate live check.
 
 ## Service preview
 
@@ -41,7 +41,9 @@ Dial the dedicated demo number supplied separately by the project owner. Use onl
 | “Confirm nineteen check two.” | If two is the latest check, 19 is confirmed once. |
 | “What is my count?” | The assistant recalls 19. Hang up. |
 
-If a turn was split, a check expired or a correction arrived early, say “repeat” and use the latest number. Wait for the read-back to finish before confirming. Asking a question before confirmation can cancel the check. Say the count again to get a fresh one. During setup, use the dedicated demo line only after the owner configures it and verifies the call.
+If a turn was split, a check expired or a correction arrived early, say “repeat” and use the latest number. Wait for the read-back to finish before confirming. Asking a question before confirmation can cancel the check. Say the count again to get a fresh one.
+
+Once you confirm, “repeat” tells you the result. The agent can still answer questions about that delivery. To try a different count, hang up and call again. During setup, use the dedicated demo line only after the owner configures it and verifies the call.
 
 ## Voice path
 
@@ -61,6 +63,8 @@ flowchart LR
 - [server.cjs](server.cjs) validates the incoming webhook and WebSocket upgrade using the Twilio SDK. A temporary value in the TwiML ties the setup message to a signed inbound call. Each call has a separate in-memory delivery. Reconnecting needs the same call and session with a newer attempt number.
 - [intent.cjs](intent.cjs) trains a small multinomial naive Bayes classifier at startup on included English examples. It uses word frequencies, smoothed likelihoods and a minimum score margin. Unrecognized or ambiguous input can lead to a clarification request. The model cannot confirm a count. No hosted LLM or separate model credential is required.
 - [call.cjs](call.cjs), [relay.cjs](relay.cjs) and [engine.cjs](engine.cjs) parse bounded whole counts, revoke pending checks on interruptions and expire them after 30 seconds. Identical repeated counts do not extend the deadline. Reconnecting discards a pending check while retaining the final confirmed count in the same process.
+
+When the agent hears a possible correction, it blocks confirmation while the transcript is incomplete. A final count that matches the original keeps the original check number and deadline. A different count gets a new check. An interruption or a confirmation attempt during an unresolved correction cancels the old check.
 
 ## Connect a dedicated Twilio line
 

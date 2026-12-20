@@ -1,6 +1,5 @@
 'use strict';
 const {createRelay}=require('./relay.cjs');
-const {dockline}=require('./engine.cjs');
 const {TextDecoder}=require('util');
 const {performance}=require('perf_hooks');
 const {explain}=require('./intent.cjs');
@@ -9,11 +8,6 @@ const clean=s=>s.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ').
 const digits='zero one two three four five six seven eight nine'.split(' ');
 const spoken=n=>[...String(n)].map(c=>digits[Number(c)]).join(' ');
 const sequence=s=>s.split(' ').map(word=>/^\d+$/.test(word)?word:digits.includes(word)?String(digits.indexOf(word)):'?').join('');
-function countOf(text){
-  const probe=dockline();
-  probe.handle({type:'prompt',voicePrompt:text,last:true});
-  return probe.snapshot().count;
-}
 // One in-memory owner per demonstration delivery. The transport binds
 // the call to its owner. No network or persistence in this module.
 function createDelivery(clock=()=>performance.now()){
@@ -21,11 +15,11 @@ function createDelivery(clock=()=>performance.now()){
   const summary=()=>({accepted,changes});
   function open(){
     const generation=++created,base=createRelay();
-    let ended=false,ticket=null,deadline=0;
-    const answer=(reason,reply=null)=>({reason,reply,local:{...summary(),ticket,
-      pending:ticket!==null,phase:ended?'closed':base.summary().phase,
+    let ended=false,ticket=null,deadline=0,held=false;
+    const answer=(reason,reply=null)=>({reason,reply,local:{...summary(),ticket:held?null:ticket,
+      pending:ticket!==null&&!held,phase:ended?'closed':base.summary().phase,
       count:base.summary().count,revision:base.summary().revision}});
-    function stop(){ticket=null;deadline=0;base.ingest({type:'interrupt'});}
+    function stop(){ticket=null;deadline=0;held=false;base.ingest({type:'interrupt'});}
     function close(){
       if(!ended){ended=true;ticket=null;base.close();}
       if(live===close)live=null;
@@ -64,8 +58,10 @@ function createDelivery(clock=()=>performance.now()){
       const elapsed=expire();
       const isPrompt=m&&m.type==='prompt'&&typeof m.voicePrompt==='string'&&m.voicePrompt.length<=160;
       const v=isPrompt?clean(m.voicePrompt).replace(/[,;:]\s*(?=check\b)/g,' '):'';
+      // Block confirmation while an interim count or correction is unresolved.
+      // An identical final count can keep the original check and deadline.
       if(isPrompt&&m.last===false&&ticket!==null&&
-        !(v&&('confirm'.startsWith(v)||/^confirm\b/.test(v))))stop();
+        !(v&&('confirm'.startsWith(v)||/^confirm\b/.test(v))))held=true;
       // Speech recognition can add punctuation or render "number two" as "#2".
       // Both the count and the actual check digits are still required.
       const match=isPrompt&&m.last===true&&v.match(/^confirm[,:]? (.+?) check[,:]? (?:number |#\s*)?(.+)$/);
@@ -74,26 +70,32 @@ function createDelivery(clock=()=>performance.now()){
         (m.turnState===undefined||m.turnState==='end')&&
         (m.lang===undefined||(typeof m.lang==='string'&&/^en(?:-[a-z0-9]{1,8})*$/i.test(m.lang)));
       if(accepted!==null) {
-        const tip=validShape && !flag && explain(v,{accepted});
-        return answer('already-recorded',tip?speak(tip):null);
+        if(!validShape||!v||flag)return answer('already-recorded');
+        const tip=explain(v,{accepted}) ||
+          'You confirmed '+accepted+(accepted===1?' carton':' cartons')+'. Call again for a new demo.';
+        return answer('already-recorded',speak(tip));
       }
       if(validShape&&flag){
+        if(held)stop();
         if(ticket===null)return answer(elapsed?'expired':'no-active-check',speak('Please repeat the count first.'));
         if(!match||sequence(match[2])!==String(ticket))
           return answer('check-required',speak('That did not match. Say repeat to hear the current count and a new check number.'));
         m={...m,voicePrompt:'confirm '+match[1]};
-      }else if(validShape&&ticket!==null&&countOf(v)===base.summary().count){
-        return answer('duplicate-count');
       }
       const r=base.ingest(m);
       if(r.local.phase==='closed')return close();
-      if(!r.local.pending)ticket=null;
+      if(!r.local.pending){ticket=null;held=false;}
+      if(r.reason==='duplicate-count')held=false;
+      if(held&&r.reason==='explicit-count-required'){
+        stop();
+        return answer('no-active-check',speak('Please repeat the count first.'));
+      }
       if(validShape&&r.reason==='clarify'&&!flag){
         const tip=explain(v,{count:r.local.count,accepted});
         if(tip)return answer('question',speak(tip));
       }
       if(r.reason==='read-back'){
-        ticket=++number;deadline=clock()+30000;
+        held=false;ticket=++number;deadline=clock()+30000;
         const prefix=r.reply.token.split(' To confirm,')[0].replace('For delivery D K zero four two, ','');
         return answer('read-back',speak(prefix+' Say confirm, '+r.local.count+', check '+spoken(ticket)+'.'));
       }
