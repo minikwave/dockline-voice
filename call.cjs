@@ -63,10 +63,12 @@ function createDelivery(clock=()=>performance.now()){
       }
       const elapsed=expire();
       const isPrompt=m&&m.type==='prompt'&&typeof m.voicePrompt==='string'&&m.voicePrompt.length<=160;
-      const v=isPrompt?clean(m.voicePrompt).replace(/[,;]\s+(?=check\b)/g,' '):'';
+      const v=isPrompt?clean(m.voicePrompt).replace(/[,;:]\s*(?=check\b)/g,' '):'';
       if(isPrompt&&m.last===false&&ticket!==null&&
         !(v&&('confirm'.startsWith(v)||/^confirm\b/.test(v))))stop();
-      const match=isPrompt&&m.last===true&&v.match(/^confirm[,:]? (.+?) check (.+)$/);
+      // Speech recognition can add punctuation or render "number two" as "#2".
+      // Both the count and the actual check digits are still required.
+      const match=isPrompt&&m.last===true&&v.match(/^confirm[,:]? (.+?) check[,:]? (?:number |#\s*)?(.+)$/);
       const flag=isPrompt&&m.last===true&&/^confirm\b/.test(v);
       const validShape=isPrompt&&m.last===true&&
         (m.turnState===undefined||m.turnState==='end')&&
